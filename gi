@@ -17,7 +17,8 @@ die() {
 
 usage() {
     printf '%s\n' \
-        'Usage: gi [-0|-1] [-C directory] [-e pattern] [tool flag]' \
+        'Usage: gi [-0|-1|-q] [-C directory] [-e pattern] [tool flag]' \
+        'Use lowercase names for single-mode tools. Only these six accept both forms.' \
         '  Exclude             Include' \
         '  -g, --grep          -G, --Grep    recursive grep' \
         '  -f, --find          -F, --Find    find starting paths and pruning' \
@@ -32,14 +33,18 @@ usage() {
         '  --match GLOB        filter individual operands by basename' \
         '  -e, --exclude PATTERN   add a highest-priority ignore rule' \
         '  --exclude-from FILE     read additional rules (- for stdin)' \
-        '  -0, --null   NUL-separated arguments (default shell-quoted)' \
+        '  -0, --null   NUL-separated arguments' \
         '  -1, --lines  one raw argument per line' \
-        'Default: regular file operands for POSIX utilities. See README.md.'
+        '  -q, --quote  shell-quoted arguments for POSIX sh' \
+        'Default: raw space-separated arguments. See README.md.'
 }
 
 emit() {
     for arg do
         case $format in
+            raw)
+                printf '%s%s' "$sep" "$arg"
+                sep=' ' ;;
             null) printf '%s\0' "$arg" ;;
             lines) printf '%s\n' "$arg" ;;
             shell)
@@ -112,7 +117,7 @@ lowercase() {
     done
 }
 
-format=shell
+format=raw
 list_tools=no
 match='*'
 sep=
@@ -128,6 +133,7 @@ while [ "$#" -gt 0 ]; do
         --list-tools) list_tools=yes ;;
         -0|--null) format=null ;;
         -1|--lines) format=lines ;;
+        -q|--quote) format=shell ;;
         -g|--grep) mode=exclude; tool=grep ;;
         -G|-Grep|--Grep) mode=include; tool=grep ;;
         -f|--find) mode=exclude; tool=find ;;
@@ -156,6 +162,7 @@ while [ "$#" -gt 0 ]; do
             esac
             shift ;;
         --?*) mode=include; tool=${1#--} ;;
+        -[A-Z]?*) tool=$1 ;;
         *) die "unknown argument '$1' (try --help)" ;;
     esac
     shift
@@ -165,6 +172,8 @@ cli=$rules
 # Keep the command-line index and operand selection in sync. For fixed
 # arities each emitted operand is a candidate for a separate invocation.
 profile=
+suggestion=
+lowercase "${tool#-}"
 register() {
     group=$1
     shift
@@ -172,7 +181,11 @@ register() {
         printf '%-14s %s\n' "$group" "$*"
     fi
     for utility do
-        if [ "$tool" = "$utility" ]; then profile=$group; fi
+        if [ "$tool" = "$utility" ]; then
+            profile=$group
+        elif [ "$lower" = "$utility" ]; then
+            suggestion=--$utility
+        fi
     done
 }
 
@@ -202,7 +215,18 @@ register -i localedef patch
 register nul xargs
 if [ "$list_tools" = yes ]; then exit 0; fi
 case $profile in
-    '') die "unknown tool '$tool' (see --list-tools)" ;;
+    '')
+        case $suggestion in
+            '') die "unknown tool '$tool' (see --list-tools)" ;;
+            --grep) include_flag=--Grep ;;
+            --find) include_flag=--Find ;;
+            --du) include_flag=--Du ;;
+            --ls) include_flag=--Ls ;;
+            --tar) include_flag=--Tar ;;
+            --diff) include_flag=--Diff ;;
+            *) die "unknown tool '$tool' (try $suggestion)" ;;
+        esac
+        die "unknown tool '$tool' (try $suggestion to exclude or $include_flag to include)" ;;
     recursive|archive|exclusions|tree|sources)
         [ "$match" = '*' ] || die "--match requires individual operands (try --files)" ;;
     nul) format=null ;;
@@ -595,4 +619,4 @@ case $mode:$tool in
     exclude:tar|exclude:du) emit . ;;
 esac
 if [ "$compact" = yes ]; then flush; fi
-if [ "$format" = shell ] && [ -n "$sep" ]; then printf '\n'; fi
+if [ -n "$sep" ]; then printf '\n'; fi

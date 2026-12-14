@@ -75,16 +75,35 @@ check() {
     compare "$@"
 }
 
+mkdir -p ../simple/.git ../simple/build
+printf 'build/\n' > ../simple/.gitignore
+printf 'needle\n' > ../simple/source
+printf 'needle\n' > ../simple/build/ignored
+
+check_substitution() (
+    cd ../simple
+    [ "$(run -g)" = '--exclude-dir=build --exclude-dir=.git .' ]
+    [ "$(run --quote -g)" = "'--exclude-dir=build' '--exclude-dir=.git' '.'" ]
+    # Deliberately exercise unquoted command substitution on simple names.
+    # shellcheck disable=SC2046
+    grep -rl -e needle $(run -g) > "$temp/hits"
+    [ "$(cat "$temp/hits")" = ./source ]
+    # shellcheck disable=SC2046
+    grep -l -e needle $(run) > "$temp/hits"
+    [ "$(cat "$temp/hits")" = ./source ]
+)
+
 expected
 for shell in /bin/sh /bin/bash busybox; do
     if [ "$shell" = busybox ]; then
         busybox=$(command -v busybox) || continue
     fi
     printf 'Testing %s\n' "$shell"
+    check_substitution
     check
     check --wc
     for option in -f --find -F --Find -g --grep -G -Grep --Grep --files; do
-        quoted=$(run "$option")
+        quoted=$(run -q "$option")
         eval "set -- $quoted"
         printf '%s\0' "$@" > "$temp/quoted"
         run -0 "$option" > "$temp/raw"
@@ -102,12 +121,12 @@ for shell in /bin/sh /bin/bash busybox; do
 done
 
 if command -v busybox > /dev/null; then
-    quoted=$(run --Grep)
+    quoted=$(run -q --Grep)
     eval "set -- $quoted"
     busybox grep -rl content "$@" > "$temp/busybox"
     grep -Fx ./b/cache/keep "$temp/busybox"
     if grep -F ./a/cache/drop "$temp/busybox"; then exit 1; fi
-    quoted=$(run --find)
+    quoted=$(run -q --find)
     eval "set -- $quoted"
     busybox find "$@" -type f -print0 > "$temp/actual"
     compare 'busybox find'
@@ -139,7 +158,7 @@ fi
 
 # Compare archive contents and disk usage for both modes.
 for option in -t -T; do
-    quoted=$(run "$option")
+    quoted=$(run -q "$option")
     eval "set -- $quoted"
     tar -cf "$temp/archive" "$@"
     mkdir "$temp/$option"
@@ -148,21 +167,21 @@ for option in -t -T; do
     compare "$option"
 done
 for option in -d -D; do
-    quoted=$(run "$option")
+    quoted=$(run -q "$option")
     eval "set -- $quoted"
     du -a "$@" > "$temp/usage"
     grep -F ./b/cache/keep "$temp/usage"
     if grep -F ./a/cache/drop "$temp/usage"; then exit 1; fi
 done
 for option in -l -L; do
-    quoted=$(run "$option")
+    quoted=$(run -q "$option")
     eval "set -- $quoted"
     ls -1AR "$@" > "$temp/listing"
     grep -F keep "$temp/listing" > /dev/null
     if grep -F drop "$temp/listing"; then exit 1; fi
 done
 if command -v pax > /dev/null; then
-    quoted=$(run -p)
+    quoted=$(run -q -p)
     eval "set -- $quoted"
     pax -w -f "$temp/archive.pax" "$@"
     mkdir "$temp/pax"
@@ -202,9 +221,42 @@ printf '%s\0' '!./src/a.c' '!./src/sub/b.c' > "$temp/uux"
 printf '%s\0' -d ./alias ./src ./src/a.c ./src/sub ./src/sub/b.c > "$temp/archive-args"
 printf '%s\0' ./alias ./src/a.c ./src/sub/b.c > "$temp/tree"
 run --list-tools > "$temp/index"
+check_hint() {
+    if run "$1" > "$temp/output" 2> "$temp/error"; then
+        printf 'unexpected alias %s\n' "$1" >&2
+        exit 1
+    else
+        [ "$?" -eq 2 ]
+    fi
+    [ ! -s "$temp/output" ]
+    grep -Fq -- "$2" "$temp/error"
+}
+
+check_hint --DD 'try --dd'
+check_hint -Dd 'try --dd'
+check_hint --UnknownTool 'see --list-tools'
 while read -r group names; do
     for utility in $names; do
         run -0 "--$utility" > "$temp/actual"
+        capitalized=$(printf '%s\n' "$utility" | awk '{print toupper(substr($0, 1, 1)) substr($0, 2)}')
+        case $utility in
+            grep|find|du|ls|tar|diff)
+                run -0 "--$capitalized" > "$temp/capitalized"
+                case $utility in
+                    grep) short=-G ;;
+                    find) short=-F ;;
+                    du) short=-D ;;
+                    ls) short=-L ;;
+                    tar) short=-T ;;
+                    diff) short=-X ;;
+                esac
+                run -0 "$short" > "$temp/include"
+                cmp "$temp/include" "$temp/capitalized"
+                uppercase=$(printf '%s' "$utility" | tr '[:lower:]' '[:upper:]')
+                check_hint "--$uppercase" "--$utility to exclude or --$capitalized to include" ;;
+            Diff) ;; # Already tested as the include form of diff.
+            *) check_hint "--$capitalized" "try --$utility)" ;;
+        esac
         for alternate in /bin/bash busybox; do
             if [ "$alternate" = busybox ] && [ -z "${busybox-}" ]; then continue; fi
             shell=$alternate run -0 "--$utility" > "$temp/alternate"
@@ -245,7 +297,7 @@ cmp "$temp/files" "$temp/actual"
 mkdir -p ../other/src/sub
 touch ../other/src/a.c ../other/src/sub/b.c
 ln -s src/a.c ../other/alias
-quoted=$(run --diff)
+quoted=$(run -q --diff)
 eval "set -- $quoted"
 diff -r "$@" . ../other
 printf '%s\n' 'src/a.c' >> .git/info/exclude

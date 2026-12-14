@@ -3,14 +3,15 @@
 [Quick start](README.md) · [Tool flags](#tool-flags) · [Other utilities](#other-utilities) · [Ignore rules](#ignore-rules)
 
 ```text
-gi [-0 | -1] [-C DIR] [-e PATTERN] [--exclude-from FILE] [--match GLOB] [TOOL]
+gi [-0 | -1 | -q] [-C DIR] [-e PATTERN] [--exclude-from FILE] [--match GLOB] [TOOL]
 ```
 
 ## Output
 
 | Flag | Output | Use |
 | --- | --- | --- |
-| Default | Shell-quoted arguments | POSIX sh example in the [quick start](README.md#run-a-command) |
+| Default | Raw space-separated arguments | `$(gi -g)` for simple arguments without whitespace or glob characters. Never use with `eval`. |
+| `-q`, `--quote` | Shell-quoted arguments | POSIX sh example in the [quick start](README.md#run-a-command) |
 | `-1`, `--lines` | One raw argument per line | Preview only. A filename can contain a newline. |
 | `-0`, `--null` | One NUL after each argument | Arrays and programs that accept NUL-delimited input |
 
@@ -32,8 +33,9 @@ Process substitution doesn't propagate the exit status of `gi` to
 
 ## Tool flags
 
-Lowercase selects exclusions and uppercase selects inclusions. The long
-include forms also accept one dash, for example `-Grep` and `-Find`.
+Single-mode utilities accept only lowercase names, such as `--pax` or `--dd`.
+For the six tools below, lowercase selects exclusions and a capital
+selects inclusions. These six also accept `-Grep` style shortcuts.
 Supply the command itself, actions, search pattern, and other options.
 
 | Exclude | Include | How to use the arguments |
@@ -90,7 +92,7 @@ can't overwrite a second input.
 
 ```sh
 (
-    args=$(./gi --uniq --match '*.txt') || exit
+    args=$(./gi -q --uniq --match '*.txt') || exit
     eval "set -- $args"
     for input do
         uniq "$input"

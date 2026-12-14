@@ -11,16 +11,22 @@ and works without Git installed.
 Put [gi](gi) on your `PATH`, or use `./gi` from this checkout.
 
 ```sh
+grep -rn -e TODO $(gi -g)          # Search with GNU grep
 gi -1                              # List regular files that pass the ignore rules
 gi -1 --match '*.c'                # Only C files, at any depth
 gi -1 -C src -e 'generated/'       # Start in src and skip generated directories
 gi --xargs --match '*.c' | xargs -0 -r wc -l
 ```
 
+`$(gi -g)` works when the generated arguments contain no whitespace or
+shell glob characters. For arbitrary filenames, use [quoted output](#run-a-command).
 The last command counts lines with GNU or BusyBox `xargs`. It preserves
 spaces and newlines in filenames and skips empty input.
 
 ## Exclude or include?
+
+Use the lowercase utility name, such as `--wc` or `--dd`. Only the six
+tools in the table below also accept a capitalized name.
 
 Suppose your project contains `.git/`, `.gitignore`, `build/`, and `src/`,
 and `.gitignore` contains `build/`. Both commands below let you search
@@ -28,9 +34,9 @@ and `.gitignore` contains `build/`. Both commands below let you search
 
 ```console
 $ gi -g
-'--exclude-dir=build' '--exclude-dir=.git' '.'
+--exclude-dir=build --exclude-dir=.git .
 $ gi -G
-'./src' './.gitignore'
+./src ./.gitignore
 ```
 
 **Lowercase** asks the tool to skip ignored entries. **Uppercase** names
@@ -50,19 +56,21 @@ shows which options require GNU utilities and how to use each argument list.
 
 ## Run a command
 
-In POSIX sh, load the default shell-quoted output into `"$@"`. The
-parentheses keep your script's own arguments intact.
+By default, `gi` prints raw arguments separated by spaces. In POSIX sh,
+use `-q` to preserve spaces, newlines, and glob characters in filenames.
+The parentheses keep your script's own arguments intact.
 
 ```sh
 (
-    args=$(gi -G) || exit
+    args=$(gi -q -G) || exit
     eval "set -- $args"
     [ "$#" -gt 0 ] || exit 0
     grep -rn -e 'TODO' "$@"
 )
 ```
 
-Use `eval` only with unmodified, shell-quoted output from a trusted `gi`.
+**Never pass the raw default output to `eval`.** If you used the earlier
+shell-quoted default, add `-q` to those calls before running them again.
 For an option without `eval`, see [NUL output and Bash arrays](REFERENCE.md#output).
 
 ## Which rules apply?
